@@ -1,0 +1,21 @@
+# Go build & test artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+
+# Local workspace & checkpoints
+go.work
+go.work.sum
+*.gob
+*.tmp
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
