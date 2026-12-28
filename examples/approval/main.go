@@ -142,15 +142,20 @@ func main() {
 	}
 
 	fmt.Println("\n=== 阶段 2：收到人工批准，从断点恢复继续执行 ===")
-	final, err := eng.Run(ctx,
+	var final map[string]any
+	for ev, err := range eng.Stream(ctx,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID(threadID),
 		superstep.WithResume("APPROVED"),
 		superstep.WithMiddleware(timingMiddleware),
-	)
-	if err != nil {
-		log.Fatal(err)
+	) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			final = ev.Values
+		}
 	}
 	fmt.Printf("最终状态: %v\n", final["summary"])
 }

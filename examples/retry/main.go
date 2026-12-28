@@ -127,21 +127,32 @@ func main() {
 	const threadID = "job-retry-1"
 
 	fmt.Println("=== 第 1 次运行（call_api 自动重试成功；Superstep 2 中 external_write 失败） ===")
-	_, err = eng.Run(ctx,
+	var firstErr error
+	for _, err := range eng.Stream(ctx,
 		[]superstep.Write{{Channel: "start", Value: struct{}{}}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID(threadID),
-	)
-	fmt.Printf("第 1 次运行返回错误: %v\n", err)
+	) {
+		if err != nil {
+			firstErr = err
+			break
+		}
+	}
+	fmt.Printf("第 1 次运行返回错误: %v\n", firstErr)
 
 	fmt.Println("\n=== 第 2 次从断点续跑（跳过已成功的 call_api 和 expensive_job，仅重跑 external_write） ===")
-	out, err := eng.Run(ctx,
+	var out map[string]any
+	for ev, err := range eng.Stream(ctx,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID(threadID),
-	)
-	if err != nil {
-		log.Fatal(err)
+	) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			out = ev.Values
+		}
 	}
 	fmt.Printf("最终结果: %v\n", out["final"])
 	fmt.Printf("验证执行次数 -> call_api=%d, expensive_job=%d (未重复执行!), external_write=%d\n",

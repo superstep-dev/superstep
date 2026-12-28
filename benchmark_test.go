@@ -1,4 +1,4 @@
-package superstep_test
+﻿package superstep_test
 
 import (
 	"context"
@@ -70,7 +70,7 @@ func BenchmarkSerialChain(b *testing.B) {
 
 	b.ResetTimer()
 	for range b.N {
-		if _, err := eng.Run(ctx, initial); err != nil {
+		if _, err := drainStream(ctx, eng, initial); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -117,7 +117,7 @@ func BenchmarkParallelFanOut8(b *testing.B) {
 
 	b.ResetTimer()
 	for range b.N {
-		if _, err := eng.Run(ctx, initial); err != nil {
+		if _, err := drainStream(ctx, eng, initial); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -154,7 +154,7 @@ func BenchmarkWithMemoryCheckpointer(b *testing.B) {
 
 	b.ResetTimer()
 	for i := range b.N {
-		if _, err := eng.Run(ctx, initial,
+		if _, err := drainStream(ctx, eng, initial,
 			superstep.WithCheckpointer(saver),
 			superstep.WithThreadID(fmt.Sprintf("t-%d", i)),
 		); err != nil {

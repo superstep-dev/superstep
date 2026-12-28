@@ -1,4 +1,4 @@
-package superstep_test
+﻿package superstep_test
 
 import (
 	"context"
@@ -77,7 +77,7 @@ func TestSerialChain(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	out, err := eng.Run(context.Background(), []superstep.Write{
+	out, err := drainStream(context.Background(), eng, []superstep.Write{
 		{Channel: "start", Value: "file.txt"},
 	})
 	if err != nil {
@@ -174,7 +174,7 @@ func TestFanOutFanInWithBarrier(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	out, err := eng.Run(context.Background(), []superstep.Write{
+	out, err := drainStream(context.Background(), eng, []superstep.Write{
 		{Channel: "start", Value: struct{}{}},
 	})
 	if err != nil {
@@ -223,7 +223,7 @@ func TestCycleAndMaxSteps(t *testing.T) {
 	}
 
 	// Normal termination: 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> done (6 supersteps).
-	out, err := eng.Run(context.Background(), []superstep.Write{
+	out, err := drainStream(context.Background(), eng, []superstep.Write{
 		{Channel: "count", Value: 0},
 	})
 	if err != nil {
@@ -234,7 +234,7 @@ func TestCycleAndMaxSteps(t *testing.T) {
 	}
 
 	// Hitting MaxSteps stops the cycle cleanly with ErrMaxStepsExceeded.
-	_, err = eng.Run(context.Background(), []superstep.Write{
+	_, err = drainStream(context.Background(), eng, []superstep.Write{
 		{Channel: "count", Value: 0},
 	}, superstep.WithMaxSteps(3))
 	if !errors.Is(err, superstep.ErrMaxStepsExceeded) {
@@ -302,7 +302,7 @@ func TestDynamicSendMapReduce(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	out, err := eng.Run(context.Background(), []superstep.Write{
+	out, err := drainStream(context.Background(), eng, []superstep.Write{
 		{Channel: "inputs", Value: []int{2, 3, 4}},
 	})
 	if err != nil {
@@ -384,7 +384,7 @@ func TestConcurrentRunsOnSameEngine(t *testing.T) {
 	errCh := make(chan error, workers)
 	for i := range workers {
 		go func(n int) {
-			res, err := eng.Run(context.Background(), []superstep.Write{{Channel: "x", Value: n}})
+			res, err := drainStream(context.Background(), eng, []superstep.Write{{Channel: "x", Value: n}})
 			if err != nil {
 				errCh <- err
 				return

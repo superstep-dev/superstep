@@ -111,25 +111,36 @@ func main() {
 	ctx := context.Background()
 
 	fmt.Println("=== 场景 1：正常收敛（目标 80，每次 +30，循环 3 轮后达标） ===")
-	out, err := eng.Run(ctx, []superstep.Write{
+	var out map[string]any
+	for ev, err := range eng.Stream(ctx, []superstep.Write{
 		{Channel: "target", Value: 80},
 		{Channel: "progress", Value: 0},
 		{Channel: "to_planner", Value: struct{}{}},
-	})
-	if err != nil {
-		log.Fatal(err)
+	}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			out = ev.Values
+		}
 	}
 	fmt.Println("输出:", out["answer"])
 
 	fmt.Println("\n=== 场景 2：目标过大触发 MaxSteps 防死循环保护 ===")
-	_, err = eng.Run(ctx, []superstep.Write{
+	var loopErr error
+	for _, err := range eng.Stream(ctx, []superstep.Write{
 		{Channel: "target", Value: 1000},
 		{Channel: "progress", Value: 0},
 		{Channel: "to_planner", Value: struct{}{}},
-	}, superstep.WithMaxSteps(5))
-	if errors.Is(err, superstep.ErrMaxStepsExceeded) {
-		fmt.Println("安全拦截:", err)
+	}, superstep.WithMaxSteps(5)) {
+		if err != nil {
+			loopErr = err
+			break
+		}
+	}
+	if errors.Is(loopErr, superstep.ErrMaxStepsExceeded) {
+		fmt.Println("安全拦截:", loopErr)
 	} else {
-		log.Fatalf("预期 ErrMaxStepsExceeded，实际得到: %v", err)
+		log.Fatalf("预期 ErrMaxStepsExceeded，实际得到: %v", loopErr)
 	}
 }

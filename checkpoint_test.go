@@ -1,4 +1,4 @@
-package superstep_test
+﻿package superstep_test
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func TestCheckpointMultiTurnResume(t *testing.T) {
 	ctx := context.Background()
 
 	// Turn 1
-	out1, err := eng.Run(ctx,
+	out1, err := drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "inbox", Value: "hello"}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("thread-1"),
@@ -57,7 +57,7 @@ func TestCheckpointMultiTurnResume(t *testing.T) {
 	}
 
 	// Turn 2 on the same ThreadID should continue from Turn 1's state.
-	out2, err := eng.Run(ctx,
+	out2, err := drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "inbox", Value: "world"}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("thread-1"),
@@ -159,7 +159,7 @@ func TestCheckpointFaultTolerantRetry(t *testing.T) {
 	saver := checkpoint.NewMemorySaver()
 	ctx := context.Background()
 
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "start", Value: struct{}{}}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("retry-thread"),
@@ -173,7 +173,7 @@ func TestCheckpointFaultTolerantRetry(t *testing.T) {
 
 	// Retry with nil initial writes: resumes from last checkpoint, skips "stable" via PendingWrites,
 	// re-runs only "flaky", then proceeds to "merge".
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("retry-thread"),
@@ -272,7 +272,7 @@ func TestTimeTravelAndUpdateState(t *testing.T) {
 		t.Fatalf("UpdateState failed: %v", err)
 	}
 
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("tt-1"),

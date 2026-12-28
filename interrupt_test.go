@@ -1,4 +1,4 @@
-package superstep_test
+﻿package superstep_test
 
 import (
 	"context"
@@ -75,7 +75,7 @@ func TestStaticInterruptBeforeAndAfter(t *testing.T) {
 	ctx := context.Background()
 
 	// Run with InterruptBefore("publish") and InterruptAfter("publish").
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "start", Value: "release-v1"}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("pub-1"),
@@ -91,7 +91,7 @@ func TestStaticInterruptBeforeAndAfter(t *testing.T) {
 	}
 
 	// Resume: executes "publish", then hits InterruptAfter("publish").
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("pub-1"),
@@ -107,7 +107,7 @@ func TestStaticInterruptBeforeAndAfter(t *testing.T) {
 	}
 
 	// Resume again: executes "notify" and finishes.
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("pub-1"),
@@ -175,7 +175,7 @@ func TestDynamicInterruptAndMultiResume(t *testing.T) {
 	ctx := context.Background()
 
 	// Attempt 1: hits first Interrupt.
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "start", Value: "deploy-prod"}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("hitl-1"),
@@ -186,7 +186,7 @@ func TestDynamicInterruptAndMultiResume(t *testing.T) {
 	}
 
 	// Resume 1 with true: passes first Interrupt, hits second Interrupt.
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("hitl-1"),
@@ -198,7 +198,7 @@ func TestDynamicInterruptAndMultiResume(t *testing.T) {
 	}
 
 	// Resume 2 with comment: completes node!
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("hitl-1"),
@@ -257,7 +257,7 @@ func TestDynamicInterruptSiblingNotReexecuted(t *testing.T) {
 	saver := checkpoint.NewMemorySaver()
 	ctx := context.Background()
 
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "start", Value: struct{}{}}},
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("sib-1"),
@@ -269,7 +269,7 @@ func TestDynamicInterruptSiblingNotReexecuted(t *testing.T) {
 		t.Fatalf("expected sibling to run once before pause, ran %d", siblingCalls.Load())
 	}
 
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver),
 		superstep.WithThreadID("sib-1"),

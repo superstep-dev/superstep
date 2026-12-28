@@ -51,9 +51,9 @@
 - **`Topic[T]`**：消息列表通道，支持“每拍重置”和“跨超步累加”两种模式。
 - **`Barrier[T]`**：汇聚屏障通道，等待所有预设上游 key 全部到达后才触发下游节点，触发后自动重置（扇入 Join 的核心原语）。
 
-### 2. 动态扇出（`Send`）与原生流式输出（`iter.Seq2`）
+### 2. 动态扇出（`Send`）与唯一流式入口（`Engine.Stream` / `iter.Seq2`）
 - 节点可以在 `Result.Sends` 中向任意节点动态派发任意数量的任务，在下一超步并发执行（Map-Reduce / 并发 Tool Call 的底层基础）。
-- `Engine.Stream` 直接返回 Go 原生迭代器 `iter.Seq2[Event, error]`，用 `for ev, err := range eng.Stream(...)` 消费事件流，支持随时 `break` 零泄漏退出。
+- **单一执行原语 `Engine.Stream`**：不保留冗余的同步 `Run` 入口，全部执行与断点恢复统一走 Go 原生迭代器 `iter.Seq2[Event, error]`——`for ev, err := range eng.Stream(...)`，天然支持实时观测与随时 `break` 零泄漏退出。
 
 ### 3. Checkpoint、容错重试与时间旅行（`checkpoint/`）
 - 提供标准 `checkpoint.Saver` 接口与两个开箱即用的内置实现：

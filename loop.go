@@ -14,23 +14,20 @@ import (
 	"github.com/superstep-dev/superstep/checkpoint"
 )
 
-// Run 同步驱动 Pregel 超步循环，直到没有任何节点被触发（或命中中断/发生错误），
-// 最终返回所有非空通道的最新值快照。
-func (e *Engine) Run(ctx context.Context, initial []Write, opts ...Option) (map[string]any, error) {
-	return e.execute(ctx, initial, opts, nil)
-}
-
-// Stream 以 Go 1.23+ 原生迭代器（iter.Seq2）形式流式输出超步执行过程中的全部生命周期事件。
-// 调用方只需使用 `for ev, err := range engine.Stream(...)` 消费；随时 break 即可安全提前终止，无 goroutine 泄漏。
+// Stream 以 Go 1.23+ 原生迭代器（iter.Seq2）作为唯一执行入口，流式驱动 Pregel 超步循环：
+//   - 新运行或新一轮输入：传入非空的 initial []Write；
+//   - 从 Checkpoint 断点/审批中断/失败处恢复：initial 传 nil（配合 WithThreadID 及可选 WithResume）。
+//
+// 调用方只需使用 `for ev, err := range engine.Stream(...)` 消费；随时 break 即可安全提前终止，零 goroutine 泄漏。
 func (e *Engine) Stream(ctx context.Context, initial []Write, opts ...Option) iter.Seq2[Event, error] {
 	return func(yield func(Event, error) bool) {
-		if _, err := e.execute(ctx, initial, opts, yield); err != nil {
+		if err := e.execute(ctx, initial, opts, yield); err != nil {
 			yield(Event{}, err)
 		}
 	}
 }
 
-// execute 是 Run 和 Stream 共用的 Pregel 主循环实现，严格按三阶段推进：
+// execute 是 Pregel 主循环实现，严格按三阶段推进：
 //
 //	Step 0（可选）：恢复历史 Checkpoint + 注入外部 initial 写入
 //	Loop:
@@ -42,7 +39,7 @@ func (e *Engine) execute(
 	initial []Write,
 	opts []Option,
 	yield func(Event, error) bool,
-) (map[string]any, error) {
+) error {
 	var cfg RunConfig
 	for _, opt := range opts {
 		if opt != nil {
@@ -51,7 +48,7 @@ func (e *Engine) execute(
 	}
 	cfg, err := cfg.validateAndNormalize()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	emit := func(ev Event) bool {
@@ -76,11 +73,11 @@ func (e *Engine) execute(
 		if err != nil {
 			// 全新线程首次运行时 ErrNotFound 是正常情况；但如果显式指定了 CheckpointID 却找不到则必须报错。
 			if !errors.Is(err, checkpoint.ErrNotFound) || cfg.CheckpointID != "" {
-				return nil, err
+				return err
 			}
 		} else {
 			if err := state.restore(tuple.Checkpoint); err != nil {
-				return nil, fmt.Errorf("restore checkpoint %q: %w", tuple.Checkpoint.ID, err)
+				return fmt.Errorf("restore checkpoint %q: %w", tuple.Checkpoint.ID, err)
 			}
 			baseStep = tuple.Checkpoint.Step
 			lastCheckpointID = tuple.Checkpoint.ID
@@ -93,7 +90,7 @@ func (e *Engine) execute(
 	// 准备阶段 B：将外部传入的 initial Writes 注入通道，作为本轮运行的输入种子。
 	if len(initial) > 0 {
 		if err := state.applyWrites(initial); err != nil {
-			return nil, err
+			return err
 		}
 		// 一旦注入了新的外部输入，相当于从此节点开启全新分支，不再沿用之前未完成尝试的 PendingWrites。
 		savedPendingWrites = nil
@@ -107,7 +104,7 @@ func (e *Engine) execute(
 				mergeMeta(cfg.Metadata, "input"),
 			)
 			if err := cfg.Checkpointer.Put(ctx, cp); err != nil {
-				return nil, fmt.Errorf("save input checkpoint: %w", err)
+				return fmt.Errorf("save input checkpoint: %w", err)
 			}
 			lastCheckpointID = cp.ID
 		}
@@ -117,7 +114,7 @@ func (e *Engine) execute(
 
 	for stepsExecuted := 1; ; stepsExecuted++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 
 		step := baseStep + stepsExecuted
@@ -125,14 +122,14 @@ func (e *Engine) execute(
 		// ==================== 阶段 1：PLAN（规划本拍任务） ====================
 		tasks, err := e.plan(state, step, pendingSends)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		// 没有任务被触发 => 图已达到不动点，正常停机。
 		if len(tasks) == 0 {
-			return state.snapshotAll(), nil
+			return nil
 		}
 		if stepsExecuted > cfg.MaxSteps {
-			return nil, fmt.Errorf("%w: limit is %d", ErrMaxStepsExceeded, cfg.MaxSteps)
+			return fmt.Errorf("%w: limit is %d", ErrMaxStepsExceeded, cfg.MaxSteps)
 		}
 
 		// 静态前断点检查（InterruptBefore）：
@@ -150,12 +147,12 @@ func (e *Engine) execute(
 					CheckpointID: lastCheckpointID,
 					Interrupts:   matched,
 				})
-				return nil, ie
+				return ie
 			}
 		}
 
 		if !emit(Event{Kind: EventStepStart, Step: step}) {
-			return state.snapshotAll(), nil
+			return nil
 		}
 
 		// 从上次未完成超步的 PendingWrites 中还原：
@@ -183,7 +180,7 @@ func (e *Engine) execute(
 		// 按确定的任务顺序发出 EventNodeStart 事件。
 		for _, idx := range toRunIdx {
 			if !emit(Event{Kind: EventNodeStart, Step: step, Node: tasks[idx].node.Name}) {
-				return state.snapshotAll(), nil
+				return nil
 			}
 		}
 
@@ -231,7 +228,7 @@ func (e *Engine) execute(
 				onTaskDone,
 			)
 			if execErr != nil {
-				return nil, execErr
+				return execErr
 			}
 
 			if len(interrupts) > 0 {
@@ -247,7 +244,7 @@ func (e *Engine) execute(
 						})
 					}
 					if err := cfg.Checkpointer.PutWrites(ctx, cfg.ThreadID, lastCheckpointID, resumeWrites); err != nil {
-						return nil, fmt.Errorf("persist resume values: %w", err)
+						return fmt.Errorf("persist resume values: %w", err)
 					}
 				}
 
@@ -271,7 +268,7 @@ func (e *Engine) execute(
 					CheckpointID: lastCheckpointID,
 					Interrupts:   infos,
 				})
-				return nil, ie
+				return ie
 			}
 
 			// 本次调用携带的 Resume 值已在本超步消费完毕，后续超步不再复用。
@@ -301,14 +298,14 @@ func (e *Engine) execute(
 				Writes: out.Writes,
 				Sends:  out.Sends,
 			}) {
-				return state.snapshotAll(), nil
+				return nil
 			}
 		}
 
 		// ==================== 阶段 3：UPDATE（超步屏障统一归并写入） ====================
 		updatedChannels, err := state.applyStepWrites(allWrites)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		if len(updatedChannels) > 0 {
@@ -317,7 +314,7 @@ func (e *Engine) execute(
 				Step:   step,
 				Writes: allWrites,
 			}) {
-				return state.snapshotAll(), nil
+				return nil
 			}
 		}
 
@@ -332,7 +329,7 @@ func (e *Engine) execute(
 				mergeMeta(cfg.Metadata, "loop"),
 			)
 			if err := cfg.Checkpointer.Put(ctx, cp); err != nil {
-				return nil, fmt.Errorf("save step %d checkpoint: %w", step, err)
+				return fmt.Errorf("save step %d checkpoint: %w", step, err)
 			}
 			lastCheckpointID = cp.ID
 			stepCheckpointID = cp.ID
@@ -344,7 +341,7 @@ func (e *Engine) execute(
 			Values:       state.snapshotAll(),
 			CheckpointID: stepCheckpointID,
 		}) {
-			return state.snapshotAll(), nil
+			return nil
 		}
 
 		pendingSends = nextSends
@@ -363,7 +360,7 @@ func (e *Engine) execute(
 					CheckpointID: lastCheckpointID,
 					Interrupts:   matched,
 				})
-				return nil, ie
+				return ie
 			}
 		}
 	}

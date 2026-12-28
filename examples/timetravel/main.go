@@ -101,15 +101,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	out1, err := eng.Run(ctx, []superstep.Write{
+	var out1 map[string]any
+	for ev, err := range eng.Stream(ctx, []superstep.Write{
 		{Channel: "price", Value: 200.0},
 		{Channel: "discount", Value: 0.9},
 	},
 		superstep.WithCheckpointer(saver1),
 		superstep.WithThreadID(threadID),
-	)
-	if err != nil {
-		log.Fatal(err)
+	) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			out1 = ev.Values
+		}
 	}
 	fmt.Printf("原始时间线最终应付: %.2f\n", out1["total"])
 
@@ -140,14 +145,19 @@ func main() {
 	}
 	fmt.Printf("生成分叉快照: ..%s（注意接下来不会重跑 calc_subtotal）\n", forkedCP[len(forkedCP)-12:])
 
-	out2, err := eng.Run(ctx,
+	var out2 map[string]any
+	for ev, err := range eng.Stream(ctx,
 		nil, // 不传新输入，直接从分叉快照继续往下走
 		superstep.WithCheckpointer(saver2),
 		superstep.WithThreadID(threadID),
 		superstep.WithCheckpointID(forkedCP),
-	)
-	if err != nil {
-		log.Fatal(err)
+	) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			out2 = ev.Values
+		}
 	}
 	fmt.Printf("分叉时间线最终应付: %.2f\n", out2["total"])
 }

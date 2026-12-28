@@ -1,4 +1,4 @@
-package superstep_test
+﻿package superstep_test
 
 import (
 	"context"
@@ -51,7 +51,7 @@ func TestRetryPolicyAndTimeout(t *testing.T) {
 			t.Fatalf("New failed: %v", err)
 		}
 
-		res, err := eng.Run(context.Background(), []superstep.Write{{Channel: "go", Value: struct{}{}}})
+		res, err := drainStream(context.Background(), eng, []superstep.Write{{Channel: "go", Value: struct{}{}}})
 		if err != nil {
 			t.Fatalf("Run failed: %v", err)
 		}
@@ -84,7 +84,7 @@ func TestRetryPolicyAndTimeout(t *testing.T) {
 			t.Fatalf("New failed: %v", err)
 		}
 
-		_, err = eng.Run(context.Background(), []superstep.Write{{Channel: "go", Value: struct{}{}}})
+		_, err = drainStream(context.Background(), eng, []superstep.Write{{Channel: "go", Value: struct{}{}}})
 		if !errors.Is(err, errFatal) {
 			t.Fatalf("expected errFatal, got %v", err)
 		}
@@ -112,7 +112,7 @@ func TestRetryPolicyAndTimeout(t *testing.T) {
 			t.Fatalf("New failed: %v", err)
 		}
 
-		_, err = eng.Run(context.Background(), []superstep.Write{{Channel: "go", Value: struct{}{}}})
+		_, err = drainStream(context.Background(), eng, []superstep.Write{{Channel: "go", Value: struct{}{}}})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("expected context.DeadlineExceeded, got %v", err)
 		}
@@ -138,7 +138,7 @@ func TestRetryPolicyAndTimeout(t *testing.T) {
 			t.Fatalf("New failed: %v", err)
 		}
 
-		_, err = eng.Run(context.Background(),
+		_, err = drainStream(context.Background(), eng,
 			[]superstep.Write{{Channel: "go", Value: struct{}{}}},
 			superstep.WithDefaultRetry(superstep.RetryPolicy{MaxAttempts: 5, InitialInterval: time.Millisecond}),
 		)
@@ -194,7 +194,7 @@ func TestMiddlewareOnionOrder(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	_, err = eng.Run(context.Background(),
+	_, err = drainStream(context.Background(), eng,
 		[]superstep.Write{{Channel: "go", Value: struct{}{}}},
 		superstep.WithMiddleware(mw1, mw2),
 	)
@@ -267,7 +267,7 @@ func TestFileSaverEndToEndInterruptResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewFileSaver 1 failed: %v", err)
 	}
-	_, err = eng.Run(ctx,
+	_, err = drainStream(ctx, eng,
 		[]superstep.Write{{Channel: "start", Value: "order-99"}},
 		superstep.WithCheckpointer(saver1),
 		superstep.WithThreadID("t-file"),
@@ -281,7 +281,7 @@ func TestFileSaverEndToEndInterruptResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewFileSaver 2 failed: %v", err)
 	}
-	out, err := eng.Run(ctx,
+	out, err := drainStream(ctx, eng,
 		nil,
 		superstep.WithCheckpointer(saver2),
 		superstep.WithThreadID("t-file"),

@@ -104,13 +104,18 @@ func main() {
 		"send enables dynamic fan out",
 	}
 
-	out, err := eng.Run(
+	var out map[string]any
+	for ev, err := range eng.Stream(
 		context.Background(),
 		[]superstep.Write{{Channel: "docs", Value: docs}},
 		superstep.WithMaxConcurrency(2), // 限制同一拍最多 2 个 worker 并发跑
-	)
-	if err != nil {
-		log.Fatal(err)
+	) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Kind == superstep.EventStepEnd {
+			out = ev.Values
+		}
 	}
 	fmt.Println("\n最终汇总:", out["report"])
 }
